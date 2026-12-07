@@ -79,9 +79,35 @@ export function endOfMonth(value: string): string {
   return formatDate(y!, m!, lastDay);
 }
 
-export function today(): string {
-  const now = new Date();
-  return formatDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+/**
+ * 一天从几点开始。与服务端 server/src/site.js 的 DAY_START_HOURS 保持一致：
+ * 4 = 凌晨 4:00 到次日 4:00（默认，凌晨写的算前一天）；0 = 自然日。
+ */
+export const DAY_START_HOURS = [4, 0] as const;
+export const DEFAULT_DAY_START_HOUR = 4;
+
+let dayStartHour: number = DEFAULT_DAY_START_HOUR;
+
+/**
+ * 由站点配置写入。非 0 / 4 的值回落到默认值，避免脏配置把日期算到别的日子。
+ * 这是模块级状态：today() 被各页面、monthGrid 和预设区间共用，逐个传参改动面太大。
+ */
+export function setDayStartHour(hour: number): void {
+  dayStartHour = hour === 0 || hour === 4 ? hour : DEFAULT_DAY_START_HOUR;
+}
+
+/**
+ * 把时刻换算成"逻辑日"：一天从 startHour 点开始。
+ * 整体往前推 startHour 小时再取本地年月日——跨月、跨年、夏令时都不必单独处理。
+ */
+export function logicalDate(clock: Date, startHour: number): string {
+  const shifted = new Date(clock.getTime() - startHour * 3600000);
+  return formatDate(shifted.getFullYear(), shifted.getMonth() + 1, shifted.getDate());
+}
+
+/** 逻辑上的"今天"：凌晨 4 点（默认设置）之前算前一天。 */
+export function today(clock: Date = new Date()): string {
+  return logicalDate(clock, dayStartHour);
 }
 
 export function daysInMonth(year: number, month: number): number {

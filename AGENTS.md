@@ -22,8 +22,8 @@
 npm ci                    # 装依赖（postinstall 会生成 server/src/icon-names.json）
 npm run build             # 构建前端，串联 5 项检查，任一失败即中断
 npm start                 # 起服务（默认 http://127.0.0.1:8787）
-npm test                  # 单元测试：web 25 个 + server 50 个
-npm run test:smoke        # 端到端冒烟：真端口、真 HTTP、真 cookie，43 项检查
+npm test                  # 单元测试：web 28 个 + server 53 个
+npm run test:smoke        # 端到端冒烟：真端口、真 HTTP、真 cookie，47 项检查
 npm run typecheck --workspace web    # 三份 tsconfig 都要过
 npm run dev:server        # 后端带 --watch
 npm run dev:web           # 前端 5173，/api 代理到 8787
@@ -38,7 +38,7 @@ npm run hash-password -- '你的密码'
 
 ## 提交之前必须满足
 
-1. `npm test` 全绿（75 个用例）
+1. `npm test` 全绿（81 个用例）
 2. `npm run typecheck --workspace web` 零错误
 3. `npm run build` 五项检查全绿（体积、图标名、类名、对比度）
 4. 涉及界面/尺寸的改动，**实测数值而不是看截图**（见下面的"验证方法"）
@@ -135,6 +135,7 @@ const C = Icons["Icon" + name];
 ### 日期边界
 
 - `dates.js` 与 `web/src/lib/date.ts` 是**两份**实现（前后端各自用），改动时两边都要改。
+- 一天从几点开始由 settings 的 `day.start_hour`（0 / 4，默认 4）决定：凌晨 4 点前算前一天。前端通过首屏 `site-day-start-hour` meta 与 `/api/site` 同步，服务端在统计连续天数时读取。
 - "今天"按服务器本地时区判定。部署时务必设 `TZ`，否则北京时间 0:00–8:00 的记录会算到前一天。
 
 ### 写操作有频率上限

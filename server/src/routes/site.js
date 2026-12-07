@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { nowIso } from "../db.js";
-import { readSiteSettings, SITE_KEYS, SITE_LIMITS } from "../site.js";
-import { readJsonBody, requireOptionalString, requireString } from "../validate.js";
+import { DAY_START_HOURS, readSiteSettings, SITE_KEYS, SITE_LIMITS } from "../site.js";
+import { readJsonBody, requireOptionalString, requireString, ValidationError } from "../validate.js";
 
 /**
  * 站点信息的读写。
@@ -34,17 +34,28 @@ export function siteRoutes({ db }) {
       body.description === undefined
         ? current.description
         : requireOptionalString(body.description, "description", { max: SITE_LIMITS.description });
+    const dayStartHour =
+      body.dayStartHour === undefined ? current.dayStartHour : requireDayStartHour(body.dayStartHour);
 
     const at = nowIso();
     const write = db.transaction(() => {
       upsert.run(SITE_KEYS.title, title, at);
       upsert.run(SITE_KEYS.subtitle, subtitle, at);
       upsert.run(SITE_KEYS.description, description, at);
+      upsert.run(SITE_KEYS.dayStartHour, String(dayStartHour), at);
     });
     write();
 
-    return c.json({ site: { title, subtitle, description } });
+    return c.json({ site: { title, subtitle, description, dayStartHour } });
   });
 
   return routes;
+}
+
+/** dayStartHour 只有 0 / 4 两档：日期换算按整小时平移，任意小时没有实际需求。 */
+function requireDayStartHour(value) {
+  if (!DAY_START_HOURS.includes(value)) {
+    throw new ValidationError(`dayStartHour 只能是 ${DAY_START_HOURS.join(" 或 ")}`);
+  }
+  return value;
 }

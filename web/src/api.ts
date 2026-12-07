@@ -65,11 +65,13 @@ export interface TagWithUsage extends Tag {
   usage_count: number;
 }
 
-/** 可在后台修改的站点信息。subtitle / description 允许为空。 */
+/** 可在后台修改的站点信息与展示配置。subtitle / description 允许为空。 */
 export interface SiteSettings {
   title: string;
   subtitle: string;
   description: string;
+  /** 一天从几点开始：4 = 凌晨 4 点（默认），0 = 自然日 */
+  dayStartHour: number;
 }
 
 export interface Activity {

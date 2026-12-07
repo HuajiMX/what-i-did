@@ -85,9 +85,19 @@ export function endOfMonth(value) {
   return formatDate({ y, m, d: daysInMonth(y, m) });
 }
 
-/** 服务器本地的"今天"。刻意用本地时间：用户与服务器同处一个时区假设下，这才符合"今天"的直觉。 */
-export function today(clock = new Date()) {
-  return formatDate({ y: clock.getFullYear(), m: clock.getMonth() + 1, d: clock.getDate() });
+/**
+ * 服务器本地的"今天"（逻辑日）。
+ *
+ * dayStartHour 是"一天从几点开始"：0 表示自然日 0:00 切分；站点设为 4 时，
+ * 凌晨 3:00 仍算前一天。做法是把时刻整体往前推 dayStartHour 小时再取本地年月日，
+ * 而不是在小时上做条件分支——这样跨月、跨年、夏令时都不必单独处理。
+ *
+ * 刻意用本地时间：用户与服务器同处一个时区假设下，这才符合"今天"的直觉。
+ * 默认 0 保持纯函数的自然语义，站点配置（site.js 的 dayStartHour）由调用方显式传入。
+ */
+export function today(clock = new Date(), dayStartHour = 0) {
+  const shifted = new Date(clock.getTime() - dayStartHour * 3600000);
+  return formatDate({ y: shifted.getFullYear(), m: shifted.getMonth() + 1, d: shifted.getDate() });
 }
 
 /** [from, to] 闭区间内的所有日期字符串。区间过大时返回空数组以免意外分配巨大内存。 */

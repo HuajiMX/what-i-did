@@ -40,8 +40,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
--- 运行期可改的站点配置（key-value）。目前只存站点 title / subtitle / description，
--- 未写入时由 server/src/site.js 提供默认值，因此不需要 seed 数据。
+-- 运行期可改的站点配置（key-value）：站点 title / subtitle / description，
+-- 以及一天的起始小时 day.start_hour（0 或 4）。未写入时由 server/src/site.js
+-- 提供默认值，因此不需要 seed 数据。
 CREATE TABLE IF NOT EXISTS settings (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,

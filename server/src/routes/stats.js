@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { normalizeRange } from "../dates.js";
+import { normalizeRange, today } from "../dates.js";
+import { readDayStartHour } from "../site.js";
 import { buildTrend, computeStreaks, countByDate, summarizeByTag, summarizeOverall } from "../stats.js";
 import { parseIdList, ValidationError } from "../validate.js";
 
@@ -35,14 +36,15 @@ export function statsRoutes({ db, clock = () => new Date() }) {
       to: range.to,
       overall: summarizeOverall(rows, range.from, range.to),
       tags: summarizeByTag(rows, visibleTags),
-      streak: computeStreaks(rows, localToday(clock())),
+      // "今天"按站点设置的一天起点判定：凌晨 3 点（4 点制）仍属于前一天
+      streak: computeStreaks(rows, today(clock(), readDayStartHour(db))),
     });
   });
 
   /** 单独取连续天数：卡片可能只刷新这一项 */
   routes.get("/streak", (c) => {
     const { range, rows } = parseQuery(c);
-    return c.json({ ...computeStreaks(rows, localToday(clock())), from: range.from, to: range.to });
+    return c.json({ ...computeStreaks(rows, today(clock(), readDayStartHour(db))), from: range.from, to: range.to });
   });
 
   /** 趋势：按天/周/月分桶，空桶补 0 */
@@ -81,10 +83,4 @@ export function statsRoutes({ db, clock = () => new Date() }) {
   });
 
   return routes;
-}
-
-/** 服务器本地的今天（与 dates.today 同口径，这里避免额外 import 造成循环依赖） */
-function localToday(clock) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${clock.getFullYear()}-${pad(clock.getMonth() + 1)}-${pad(clock.getDate())}`;
 }

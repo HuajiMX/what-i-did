@@ -28,6 +28,7 @@ export default function SiteSettingsForm() {
         title: draft.title.trim(),
         subtitle: draft.subtitle.trim(),
         description: draft.description.trim(),
+        dayStartHour: draft.dayStartHour,
       });
       apply(result.site);
       notify("站点信息已保存");
@@ -88,6 +89,25 @@ export default function SiteSettingsForm() {
           placeholder="用一两句话说明这个站点记录什么（留空则不输出 meta description）"
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
         />
+      </div>
+
+      <div className="field">
+        <label className="field-label" htmlFor="site-day-start">
+          一天的起止
+        </label>
+        <select
+          id="site-day-start"
+          className="select"
+          value={draft.dayStartHour}
+          onChange={(event) => setDraft({ ...draft, dayStartHour: Number(event.target.value) })}
+        >
+          <option value={4}>凌晨 4:00 ～ 次日 4:00（默认）</option>
+          <option value={0}>0:00 ～ 24:00</option>
+        </select>
+        <p className="faint tiny">
+          凌晨 4:00 前记的内容算作前一天，适合熬夜作息；选 0:00 则按自然日划分。保存后立即影响新记录的归属与「今天」的判定，
+          已有记录的日期不会被重新归类。
+        </p>
       </div>
 
       {error ? <div className="alert alert-danger">{error}</div> : null}

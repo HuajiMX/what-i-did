@@ -102,6 +102,17 @@ try {
       homeHtml.includes('<meta name="site-subtitle" content="E2E 副标题" />') &&
       homeHtml.includes('<meta name="site-description" content="E2E 描述" />'),
   );
+  check(
+    "首页 HTML 带一天的起止（默认 4 点）",
+    homeHtml.includes('<meta name="site-day-start-hour" content="4" />'),
+  );
+  const zeroDay = await call("PATCH", "/api/site", { dayStartHour: 0 });
+  check("一天的起止可切到 0 点", zeroDay.status === 200 && zeroDay.body.site.dayStartHour === 0);
+  check(
+    "切到 0 点后首屏 meta 同步",
+    (await (await fetch(`${BASE}/`)).text()).includes('<meta name="site-day-start-hour" content="0" />'),
+  );
+  await call("PATCH", "/api/site", { dayStartHour: 4 });
   const statsHtml = await (await fetch(`${BASE}/stats`)).text();
   check("深层路由 HTML 按页面名注入 title", statsHtml.includes("<title>统计 · E2E 站点</title>"));
 

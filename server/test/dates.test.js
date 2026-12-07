@@ -14,6 +14,7 @@ import {
   parseDate,
   startOfMonth,
   startOfWeek,
+  today,
   weekOffset,
   weekdayOf,
 } from "../src/dates.js";
@@ -108,4 +109,16 @@ test("formatDate / parseDate 往返一致", () => {
   const date = "2026-05-12";
   assert.equal(formatDate(parseDate(date)), date);
   assert.deepEqual(parseDate(date), { y: 2026, m: 5, d: 12 });
+});
+
+test("today 按一天的起始小时切分：4 点前算前一天", () => {
+  // 用本地时间构造，避免依赖服务器时区
+  const at = (h, m = 0) => new Date(2026, 4, 12, h, m); // 2026-05-12 本地
+  assert.equal(today(at(3, 59), 4), "2026-05-11");
+  assert.equal(today(at(4, 0), 4), "2026-05-12");
+  assert.equal(today(at(0, 0), 0), "2026-05-12");
+  assert.equal(today(at(23, 59), 0), "2026-05-12");
+  assert.equal(today(at(3, 59), 0), "2026-05-12", "0 点制下凌晨仍属于当天");
+  // 跨月边界：3 月 1 日凌晨 3 点属于 2 月最后一天
+  assert.equal(today(new Date(2026, 2, 1, 3, 0), 4), "2026-02-28");
 });

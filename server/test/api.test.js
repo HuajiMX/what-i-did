@@ -26,13 +26,13 @@ beforeEach(() => {
 });
 
 /** 轻量请求客户端：自动带上会话 cookie（服务端只通过 cookie 判断身份） */
-function client() {
+function client(target = app) {
   let cookie = null;
   return {
     async fetch(method, url, body) {
       const headers = { "content-type": "application/json" };
       if (cookie) headers.cookie = cookie;
-      const res = await app.fetch(
+      const res = await target.fetch(
         new Request(`http://localhost${url}`, {
           method,
           headers,
@@ -117,6 +117,7 @@ test("站点信息默认值可公开读取，且只有管理员能修改", async
     title: "我做了什么",
     subtitle: "生活记录与统计",
     description: "个人生活记录与统计：日历活动、随手记与时段统计",
+    dayStartHour: 4,
   });
 
   const admin = await adminClient();
@@ -130,6 +131,7 @@ test("站点信息默认值可公开读取，且只有管理员能修改", async
     title: "每日记录",
     subtitle: "生活切片",
     description: "记录每天做过的事",
+    dayStartHour: 4,
   });
 
   // 公开读端立刻读到新值，不需要重启或刷新服务
@@ -145,6 +147,7 @@ test("站点信息允许留空副标题与描述，但不允许空标题或超�
   assert.equal(cleared.body.site.description, "");
   // 未提供的字段保持原值
   assert.equal(cleared.body.site.title, "我做了什么");
+  assert.equal(cleared.body.site.dayStartHour, 4);
 
   assert.equal((await admin.fetch("PATCH", "/api/site", { title: "   " })).status, 400);
   assert.equal((await admin.fetch("PATCH", "/api/site", { title: "x".repeat(41) })).status, 400);
@@ -153,9 +156,29 @@ test("站点信息允许留空副标题与描述，但不允许空标题或超�
   assert.equal((await admin.fetch("PATCH", "/api/site", { title: 123 })).status, 400);
 });
 
+test("一天的起止可以切到 0 点，非法值被拒", async () => {
+  const admin = await adminClient();
+  assert.equal((await client().get("/api/site")).body.site.dayStartHour, 4, "默认按凌晨 4 点划分");
+
+  const updated = await admin.fetch("PATCH", "/api/site", { dayStartHour: 0 });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.site.dayStartHour, 0);
+  assert.equal((await client().get("/api/site")).body.site.dayStartHour, 0, "公开端立即读到新值");
+
+  for (const bad of [1, 24, -4, "4", null, true]) {
+    assert.equal(
+      (await admin.fetch("PATCH", "/api/site", { dayStartHour: bad })).status,
+      400,
+      `dayStartHour=${JSON.stringify(bad)} 应被拒绝`,
+    );
+  }
+  // 被拒的请求不能改掉已经保存的值
+  assert.equal((await client().get("/api/site")).body.site.dayStartHour, 0);
+});
+
 test("服务端把站点信息注入首屏 HTML，并按页面名与转义规则输出", () => {
   const source = `<!doctype html><html><head><title>旧标题</title><meta name="description" content="旧描述"></head><body></body></html>`;
-  const site = { title: "每日记录", subtitle: "生活切片", description: "记录每天做过的事" };
+  const site = { title: "每日记录", subtitle: "生活切片", description: "记录每天做过的事", dayStartHour: 4 };
 
   const home = renderIndexHtml(source, site, "/");
   assert.match(home, /<title>日历 · 每日记录<\/title>/);
@@ -164,6 +187,10 @@ test("服务端把站点信息注入首屏 HTML，并按页面名与转义规则
   assert.match(home, /<meta name="site-title" content="每日记录" \/>/);
   assert.match(home, /<meta name="site-subtitle" content="生活切片" \/>/);
   assert.match(home, /<meta name="site-description" content="记录每天做过的事" \/>/);
+  assert.match(home, /<meta name="site-day-start-hour" content="4" \/>/);
+  // 凌晨 4 点制与 0 点制必须注入真实值，前端首屏才能按正确的一天起止算"今天"
+  const lateNight = renderIndexHtml(source, { ...site, dayStartHour: 0 }, "/");
+  assert.match(lateNight, /<meta name="site-day-start-hour" content="0" \/>/);
 
   const stats = renderIndexHtml(source, site, "/stats");
   assert.match(stats, /<title>统计 · 每日记录<\/title>/);
@@ -358,6 +385,27 @@ test("统计支持月/年/自定义时段，且非法区间被拒", async () => 
   assert.equal((await c.get("/api/stats/summary?from=2026-05-31&to=2026-05-01")).status, 400);
   assert.equal((await c.get("/api/stats/summary?from=2026-05-01")).status, 400);
   assert.equal((await c.get("/api/stats/trend?from=2026-05-01&to=2026-05-31&bucket=hour")).status, 400);
+});
+
+test("连续天数按站点设置的一天起点判定：凌晨 3 点还属于前一天", async () => {
+  const late = createDatabase(":memory:");
+  // 5-13 凌晨 3:00：4 点制下"今天"是 5-12
+  const lateApp = createApp({ db: late.db, clock: () => new Date(2026, 4, 13, 3, 0) });
+  const c = client(lateApp);
+  assert.equal((await c.login()).status, 200);
+  const tag = await createTag(c, "编程", "code");
+  // 只在 5-11 有记录：4 点制下今天(5-12)没记但昨天(5-11)有，连续 1 天；
+  // 0 点制下今天是 5-13，5-12 与 5-11 都断了，连续 0 天
+  await c.fetch("POST", "/api/activities", { date: "2026-05-11", tag_id: tag.id });
+
+  const four = await c.get("/api/stats/streak?from=2026-05-01&to=2026-05-31");
+  assert.equal(four.body.current, 1);
+
+  assert.equal((await c.fetch("PATCH", "/api/site", { dayStartHour: 0 })).status, 200);
+  const zero = await c.get("/api/stats/streak?from=2026-05-01&to=2026-05-31");
+  assert.equal(zero.body.current, 0);
+
+  late.close();
 });
 
 test("连续天数与趋势按真实数据计算", async () => {
