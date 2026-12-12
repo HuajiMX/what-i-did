@@ -165,6 +165,14 @@ test("一天的起止可以切到 0 点，非法值被拒", async () => {
   assert.equal(updated.body.site.dayStartHour, 0);
   assert.equal((await client().get("/api/site")).body.site.dayStartHour, 0, "公开端立即读到新值");
 
+  const switchedAt = db.db.prepare("SELECT updated_at FROM settings WHERE key = 'day.start_hour'").get().updated_at;
+  await admin.fetch("PATCH", "/api/site", { title: "只改标题" });
+  assert.equal(
+    db.db.prepare("SELECT updated_at FROM settings WHERE key = 'day.start_hour'").get().updated_at,
+    switchedAt,
+    "只改站点文案不应刷新规则切换时间",
+  );
+
   for (const bad of [1, 24, -4, "4", null, true]) {
     assert.equal(
       (await admin.fetch("PATCH", "/api/site", { dayStartHour: bad })).status,
@@ -404,6 +412,59 @@ test("连续天数按站点设置的一天起点判定：凌晨 3 点还属于�
   assert.equal((await c.fetch("PATCH", "/api/site", { dayStartHour: 0 })).status, 200);
   const zero = await c.get("/api/stats/streak?from=2026-05-01&to=2026-05-31");
   assert.equal(zero.body.current, 0);
+
+  late.close();
+});
+
+test("自动归属的记录随规则重排，手动补记的固定不动", async () => {
+  const late = createDatabase(":memory:");
+  // 5-13 03:00：4 点制下"今天"是 5-12
+  const lateApp = createApp({ db: late.db, clock: () => new Date(2026, 4, 13, 3, 0) });
+  const c = client(lateApp);
+  assert.equal((await c.login()).status, 200);
+  const tag = await createTag(c, "编程", "code");
+
+  // 选 5-12 = 当前规则下的今天 → 自动归属；选 5-10 → 手动补记
+  assert.equal((await c.fetch("POST", "/api/notes", { date: "2026-05-12", content: "自动" })).status, 201);
+  assert.equal((await c.fetch("POST", "/api/notes", { date: "2026-05-10", content: "补记" })).status, 201);
+  assert.equal((await c.fetch("POST", "/api/activities", { date: "2026-05-12", tag_id: tag.id })).status, 201);
+  assert.equal((await c.fetch("POST", "/api/activities", { date: "2026-05-10", tag_id: tag.id })).status, 201);
+
+  const notesOn = async (date) => (await c.get(`/api/notes/day?date=${date}`)).body.notes.map((note) => note.content);
+  const actsOn = async (date) => (await c.get(`/api/activities/day?date=${date}`)).body.activities.length;
+
+  assert.deepEqual(await notesOn("2026-05-12"), ["自动"]);
+  assert.equal(await actsOn("2026-05-12"), 1);
+
+  // 切到 0 点制：自动行跟着到 5-13，手动行仍在 5-10
+  assert.equal((await c.fetch("PATCH", "/api/site", { dayStartHour: 0 })).status, 200);
+  assert.deepEqual(await notesOn("2026-05-12"), []);
+  assert.deepEqual(await notesOn("2026-05-13"), ["自动"]);
+  assert.deepEqual(await notesOn("2026-05-10"), ["补记"]);
+  assert.equal(await actsOn("2026-05-13"), 1);
+  assert.equal(await actsOn("2026-05-12"), 0);
+  assert.equal(await actsOn("2026-05-10"), 1);
+  // 贡献图与统计也按同一口径
+  assert.equal((await c.get("/api/notes?from=2026-05-13&to=2026-05-13")).body.counts["2026-05-13"], 1);
+  assert.equal((await c.get("/api/stats/daily?from=2026-05-13&to=2026-05-13")).body.counts["2026-05-13"], 1);
+
+  // 切回 4 点制：自动行回到 5-12
+  assert.equal((await c.fetch("PATCH", "/api/site", { dayStartHour: 4 })).status, 200);
+  assert.deepEqual(await notesOn("2026-05-12"), ["自动"]);
+  assert.equal(await actsOn("2026-05-12"), 1);
+  assert.deepEqual(await notesOn("2026-05-10"), ["补记"]);
+  assert.equal(await actsOn("2026-05-10"), 1);
+
+  // 撤销"最新一条"也按归属日找，而不是库里的 date
+  assert.equal((await c.fetch("DELETE", `/api/activities/latest?date=2026-05-12&tag_id=${tag.id}`)).status, 200);
+  assert.equal(await actsOn("2026-05-12"), 0);
+
+  // 显式改日期 = 转为手动，之后切换不再动
+  const autoNoteId = (await c.get("/api/notes/day?date=2026-05-12")).body.notes[0].id;
+  assert.equal((await c.fetch("PATCH", `/api/notes/${autoNoteId}`, { date: "2026-05-09" })).status, 200);
+  await c.fetch("PATCH", "/api/site", { dayStartHour: 0 });
+  assert.deepEqual(await notesOn("2026-05-09"), ["自动"]);
+  assert.deepEqual(await notesOn("2026-05-13"), []);
 
   late.close();
 });

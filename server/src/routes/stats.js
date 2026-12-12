@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { normalizeRange, today } from "../dates.js";
+import { dayModifier, effectiveDaySql } from "../daySql.js";
 import { readDayStartHour } from "../site.js";
 import { buildTrend, computeStreaks, countByDate, summarizeByTag, summarizeOverall } from "../stats.js";
 import { parseIdList, ValidationError } from "../validate.js";
@@ -11,9 +12,19 @@ import { parseIdList, ValidationError } from "../validate.js";
 export function statsRoutes({ db, clock = () => new Date() }) {
   const routes = new Hono();
 
+  const activityDay = effectiveDaySql("date", "logged_at");
+  const noteDay = effectiveDaySql("date", "created_at");
+
   const selectTags = db.prepare("SELECT id, name, icon, color, sort_order FROM tags ORDER BY sort_order ASC, id ASC");
-  const selectActivities = db.prepare("SELECT date, tag_id FROM activities WHERE date >= ? AND date <= ?");
-  const selectNoteCounts = db.prepare("SELECT date, COUNT(*) AS c FROM notes WHERE date >= ? AND date <= ? GROUP BY date");
+  const selectActivities = db.prepare(`
+    SELECT day AS date, tag_id FROM (SELECT ${activityDay} AS day, tag_id FROM activities)
+    WHERE day >= ? AND day <= ?
+  `);
+  const selectNoteCounts = db.prepare(`
+    SELECT day AS date, COUNT(*) AS c FROM (SELECT ${noteDay} AS day FROM notes)
+    WHERE day >= ? AND day <= ?
+    GROUP BY day
+  `);
 
   /** 解析公共查询参数：from/to 必填，tag_ids 可选 */
   function parseQuery(c) {
@@ -22,7 +33,7 @@ export function statsRoutes({ db, clock = () => new Date() }) {
     if (!from || !to) throw new ValidationError("必须提供 from 与 to 参数");
     const range = normalizeRange({ from, to });
     const tagIds = parseIdList(c.req.query("tag_ids"));
-    const rows = selectActivities.all(range.from, range.to);
+    const rows = selectActivities.all(dayModifier(readDayStartHour(db)), range.from, range.to);
     return { range, tagIds, rows: tagIds ? rows.filter((r) => tagIds.includes(r.tag_id)) : rows };
   }
 
@@ -71,8 +82,9 @@ export function statsRoutes({ db, clock = () => new Date() }) {
     const to = c.req.query("to");
     if (!from || !to) throw new ValidationError("必须提供 from 与 to 参数");
     const range = normalizeRange({ from, to });
+    const modifier = dayModifier(readDayStartHour(db));
     const counts = {};
-    for (const row of selectNoteCounts.all(range.from, range.to)) counts[row.date] = row.c;
+    for (const row of selectNoteCounts.all(modifier, range.from, range.to)) counts[row.date] = row.c;
     return c.json({ from: range.from, to: range.to, counts });
   });
 

@@ -87,8 +87,8 @@ export function createApp({ db, clock = () => new Date() } = {}) {
   app.route("/api/auth", authRoutes({ sessions, rateLimiter, isAdmin }));
   app.route("/api/site", siteRoutes({ db }));
   app.route("/api/tags", tagRoutes({ db, iconNames }));
-  app.route("/api/activities", activityRoutes({ db }));
-  app.route("/api/notes", noteRoutes({ db }));
+  app.route("/api/activities", activityRoutes({ db, clock }));
+  app.route("/api/notes", noteRoutes({ db, clock }));
   app.route("/api/stats", statsRoutes({ db, clock }));
 
   app.get("/api/me", (c) => c.json({ admin: isAdmin(c), configured: Boolean(config.adminPasswordHash) }));

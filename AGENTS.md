@@ -22,7 +22,7 @@
 npm ci                    # 装依赖（postinstall 会生成 server/src/icon-names.json）
 npm run build             # 构建前端，串联 5 项检查，任一失败即中断
 npm start                 # 起服务（默认 http://127.0.0.1:8787）
-npm test                  # 单元测试：web 28 个 + server 53 个
+npm test                  # 单元测试：web 28 个 + server 56 个
 npm run test:smoke        # 端到端冒烟：真端口、真 HTTP、真 cookie，47 项检查
 npm run typecheck --workspace web    # 三份 tsconfig 都要过
 npm run dev:server        # 后端带 --watch
@@ -38,7 +38,7 @@ npm run hash-password -- '你的密码'
 
 ## 提交之前必须满足
 
-1. `npm test` 全绿（81 个用例）
+1. `npm test` 全绿（84 个用例）
 2. `npm run typecheck --workspace web` 零错误
 3. `npm run build` 五项检查全绿（体积、图标名、类名、对比度）
 4. 涉及界面/尺寸的改动，**实测数值而不是看截图**（见下面的"验证方法"）
@@ -74,7 +74,7 @@ web/src/
 
 ### 关键设计决定（不要"顺手优化"掉）
 
-- **日期一律存 `YYYY-MM-DD` 本地字符串**，日历算术用 UTC 做。用 `Date` 对象或时间戳会把深夜记录挪到相邻日期——这是这类应用最常见的错误来源。
+- **归属日存 `YYYY-MM-DD` 本地字符串**，日历算术用 UTC 做；真实时刻另存 UTC ISO。读取时用哪个由 `auto_day` 决定（自动行按时刻现算，手动行用 `date`）。用纯时间戳分组会把补记挪到相邻日期——这是这类应用最常见的错误来源。
 - **活动一行一条记录**，次数由 `COUNT(*)` 得出。不要加冗余的 `count` 列。
 - **统计在 JS 纯函数里算**，不写复杂 SQL。每个口径都要能被单测覆盖（连续天数这类边界密集的逻辑尤其如此）。
 - **单管理员、无用户表**。鉴权是一个二值判断，不是权限系统。
@@ -136,6 +136,7 @@ const C = Icons["Icon" + name];
 
 - `dates.js` 与 `web/src/lib/date.ts` 是**两份**实现（前后端各自用），改动时两边都要改。
 - 一天从几点开始由 settings 的 `day.start_hour`（0 / 4，默认 4）决定：凌晨 4 点前算前一天。前端通过首屏 `site-day-start-hour` meta 与 `/api/site` 同步，服务端在统计连续天数时读取。
+- `notes` / `activities` 用 `auto_day` 区分"自动归属"与"手动补记"：自动行读取时按真实时刻与当前规则现算（`date(ts, ?, 'localtime')`），手动行固定用 `date`。切换规则只重排自动行，补记不动。
 - "今天"按服务器本地时区判定。部署时务必设 `TZ`，否则北京时间 0:00–8:00 的记录会算到前一天。
 
 ### 写操作有频率上限

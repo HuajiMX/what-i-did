@@ -38,11 +38,14 @@ export function siteRoutes({ db }) {
       body.dayStartHour === undefined ? current.dayStartHour : requireDayStartHour(body.dayStartHour);
 
     const at = nowIso();
+    // day.start_hour 只在真正变化时写：它的 updated_at 是"规则切换时间"，
+    // 一次性的 auto_day 回填按这个时间判断历史记录当时用的是哪条规则。
+    const dayStartHourChanged = dayStartHour !== current.dayStartHour;
     const write = db.transaction(() => {
       upsert.run(SITE_KEYS.title, title, at);
       upsert.run(SITE_KEYS.subtitle, subtitle, at);
       upsert.run(SITE_KEYS.description, description, at);
-      upsert.run(SITE_KEYS.dayStartHour, String(dayStartHour), at);
+      if (dayStartHourChanged) upsert.run(SITE_KEYS.dayStartHour, String(dayStartHour), at);
     });
     write();
 
